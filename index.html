@@ -639,21 +639,69 @@ let corEscolhida='';
   const imgs={};
   const img=src=>imgs[src]||(imgs[src]=new Promise((ok,erro)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=erro;i.src=src;}));
   let atual;
+  // Each wall is projected separately: metres on the wall, not screen-space tiles.
+  const facesACM=[
+    {p:[[126,161],[440,236],[443,660],[140,548]],w:2.536},
+    {p:[[280,291],[651,386],[645,844],[289,722]],w:2.536},
+    {p:[[657,388],[813,323],[801,765],[650,845]],w:1.336},
+    {p:[[824,322],[1079,224],[1056,626],[815,764]],w:2.536}
+  ];
+  function projetaACM(im,p){
+    const [a,b,c,d]=p,dx1=b[0]-c[0],dx2=d[0]-c[0],dx3=a[0]-b[0]+c[0]-d[0],
+      dy1=b[1]-c[1],dy2=d[1]-c[1],dy3=a[1]-b[1]+c[1]-d[1],det=dx1*dy2-dx2*dy1,
+      g=(dx3*dy2-dx2*dy3)/det,h=(dx1*dy3-dx3*dy1)/det;
+    const ponto=(u,v)=>{const z=g*u+h*v+1;return [( (b[0]-a[0]+g*b[0])*u+(d[0]-a[0]+h*d[0])*v+a[0])/z,((b[1]-a[1]+g*b[1])*u+(d[1]-a[1]+h*d[1])*v+a[1])/z];};
+    function triangulo(s,t){
+      const [s0,s1,s2]=s,[t0,t1,t2]=t,
+        den=(s1[0]-s0[0])*(s2[1]-s0[1])-(s2[0]-s0[0])*(s1[1]-s0[1]),
+        A=((t1[0]-t0[0])*(s2[1]-s0[1])-(t2[0]-t0[0])*(s1[1]-s0[1]))/den,
+        B=((t1[1]-t0[1])*(s2[1]-s0[1])-(t2[1]-t0[1])*(s1[1]-s0[1]))/den,
+        C=((t2[0]-t0[0])*(s1[0]-s0[0])-(t1[0]-t0[0])*(s2[0]-s0[0]))/den,
+        D=((t2[1]-t0[1])*(s1[0]-s0[0])-(t1[1]-t0[1])*(s2[0]-s0[0]))/den;
+      const centro=[t.reduce((v,q)=>v+q[0],0)/3,t.reduce((v,q)=>v+q[1],0)/3],
+        borda=t.map(q=>{const dx=q[0]-centro[0],dy=q[1]-centro[1],r=Math.hypot(dx,dy);return [q[0]+dx*.8/r,q[1]+dy*.8/r];});
+      cx.save();cx.beginPath();borda.forEach((q,i)=>i?cx.lineTo(...q):cx.moveTo(...q));cx.closePath();cx.clip();
+      cx.transform(A,B,C,D,t0[0]-A*s0[0]-C*s0[1],t0[1]-B*s0[0]-D*s0[1]);
+      const x=Math.max(0,Math.min(...s.map(q=>q[0]))-4),y=Math.max(0,Math.min(...s.map(q=>q[1]))-4),w=Math.min(im.width,Math.max(...s.map(q=>q[0]))+4)-x,h=Math.min(im.height,Math.max(...s.map(q=>q[1]))+4)-y;
+      cx.drawImage(im,x,y,w,h,x,y,w,h);cx.restore();
+    }
+    const N=12;
+    cx.save();cx.beginPath();p.forEach((q,i)=>i?cx.lineTo(...q):cx.moveTo(...q));cx.closePath();cx.clip();
+    for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+      const uv=[[x/N,y/N],[(x+1)/N,y/N],[(x+1)/N,(y+1)/N],[x/N,(y+1)/N]],
+        s=uv.map(([u,v])=>[u*im.width,v*im.height]),t=uv.map(([u,v])=>ponto(u,v));
+      triangulo([s[0],s[1],s[2]],[t[0],t[1],t[2]]);triangulo([s[0],s[2],s[3]],[t[0],t[2],t[3]]);
+    }
+    cx.restore();
+  }
+  function materialACM(tex,c,largura){
+    const vertical=c.f==='Madeiras'&&c.r!==0,amostra=document.createElement('canvas');
+    amostra.width=vertical?tex.height:tex.width;amostra.height=vertical?tex.width:tex.height;
+    const ac=amostra.getContext('2d');
+    if(vertical){ac.translate(amostra.width,0);ac.rotate(Math.PI/2);}
+    ac.drawImage(tex,0,0);
+    const t=document.createElement('canvas');t.height=1024;t.width=Math.round(1024*largura/2.55);
+    const tc=t.getContext('2d'),pw=t.height*amostra.width/amostra.height;
+    // One sample along the entire height; mirrored neighbours avoid hard repeat seams.
+    for(let x=0,i=0;x<t.width;x+=pw,i++){
+      tc.save();tc.translate(x+(i%2?pw:0),0);tc.scale(i%2?-1:1,1);tc.drawImage(amostra,0,0,pw,t.height);tc.restore();
+    }
+    return t;
+  }
   async function pinta(c){
     atual=c;
     const [base,sombra,masc,tex]=await Promise.all([img('assets/cores/base.webp'),img('assets/cores/sombra.webp'),img('assets/cores/mascara.png'),c.t?img(c.t):null]);
     if(atual!==c)return;
     cx.globalCompositeOperation='source-over';cx.clearRect(0,0,W,H);
-    if(tex){const t=document.createElement('canvas');t.width=240;t.height=Math.round(240*tex.height/tex.width);t.getContext('2d').drawImage(tex,0,0,t.width,t.height);cx.fillStyle=cx.createPattern(t,'repeat');}
-    else cx.fillStyle=c.c;
-    cx.fillRect(0,0,W,H);
+    cx.fillStyle=c.c;cx.fillRect(0,0,W,H);
+    if(tex){const materiais=new Map();facesACM.forEach(face=>{if(!materiais.has(face.w))materiais.set(face.w,materialACM(tex,c,face.w));projetaACM(materiais.get(face.w),face.p);});}
     cx.globalCompositeOperation='multiply';cx.drawImage(sombra,0,0,W,H);
     cx.globalCompositeOperation='destination-in';cx.drawImage(masc,0,0,W,H);
     ctx.drawImage(base,0,0,W,H);ctx.drawImage(camada,0,0);
   }
   const fams=[...new Set(cores.map(c=>c.f))],elF=document.getElementById('cFam'),elS=document.getElementById('cSw');
   elF.innerHTML=fams.map(f=>`<button type="button" data-f="${f}">${f}</button>`).join('');
-  elS.innerHTML=cores.map((c,i)=>`<button type="button" data-i="${i}" data-f="${c.f}" aria-pressed="false"><i style="${c.t?`background-image:url('${c.t}')`:`background-color:${c.c}`}"></i>${c.n}</button>`).join('');
+  elS.innerHTML=cores.map((c,i)=>`<button type="button" data-i="${i}" data-f="${c.f}" aria-pressed="false"><i style="${c.t?`background-image:url('${c.t}');${c.f==='Madeiras'&&c.r!==0?'transform:rotate(90deg);':''}`:`background-color:${c.c}`}"></i>${c.n}</button>`).join('');
   const familia=f=>{
     elF.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===f));
     elS.querySelectorAll('button').forEach(b=>b.hidden=b.dataset.f!==f);
