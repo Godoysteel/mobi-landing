@@ -197,6 +197,11 @@ html.lock,html.lock body{overflow:hidden}
 .cfam{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
 .cfam button{font:600 .85rem Inter;padding:9px 14px;border-radius:99px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
 .cfam button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+.cparts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:18px}
+.cparts button{padding:12px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:600 .95rem Inter;cursor:pointer}
+.cparts button[aria-pressed="true"]{background:var(--red);border-color:var(--red);color:#fff}
+.cparts button:focus-visible,.cfam button:focus-visible,.csw button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.cview p b{display:block;white-space:pre-line;line-height:1.6;font-size:.9rem}
 .csw{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:14px 10px}
 .csw button{background:none;border:0;padding:0;cursor:pointer;font:500 .72rem/1.25 Inter;color:var(--muted);text-align:center}
 .csw i{display:block;aspect-ratio:1;border-radius:8px;border:1px solid rgba(0,0,0,.15);margin-bottom:6px;background-size:cover}
@@ -348,16 +353,18 @@ html.lock,html.lock body{overflow:hidden}
   <div class="wrap">
     <p class="eyebrow">Personalize</p>
     <h2>Escolha a cor da sua MOBI.</h2>
-    <p class="lead">O revestimento externo é em ACM. Toque no módulo para trocar de cor, ou escolha na cartela. A cor vai junto no seu pedido de orçamento.</p>
+    <p class="lead">Combine o revestimento em ACM, o telhado, os arremates de canto e as esquadrias de alumínio Suprema. Escolha a parte e depois a cor. Sua combinação vai junto no pedido de orçamento.</p>
     <div class="cgrid">
       <div class="cview">
-        <canvas id="cCanvas" width="1200" height="900" role="img" tabindex="0" aria-label="Prévia do módulo na cor escolhida. Clique para passar à próxima cor."></canvas>
-        <p aria-live="polite">Cor escolhida: <b id="cNome">—</b></p>
+        <canvas id="cCanvas" width="1200" height="900" role="img" tabindex="0" aria-label="Prévia das cores do módulo. Clique para passar à próxima cor da parte selecionada."></canvas>
+        <p aria-live="polite">Sua combinação: <b id="cNome">—</b></p>
       </div>
       <div>
+        <div class="cparts" id="cParte" role="group" aria-label="Parte do módulo para personalizar"></div>
+        <p class="note" id="cAjuda" aria-live="polite"></p>
         <div class="cfam" id="cFam" role="group" aria-label="Tipos de acabamento"></div>
         <div class="csw" id="cSw"></div>
-        <p class="note">Cores aproximadas: a tela pode alterar o tom e o brilho. Confirme com uma amostra física. Disponibilidade e preço variam conforme o acabamento.</p>
+        <p class="note">Cores aproximadas: a tela pode alterar o tom e o brilho. Confirme com uma amostra física. Telhado e arremates: cores sólidas. Esquadrias: linha Suprema, com acabamentos <a href="https://www.bogonialuminios.com.br/su001-perfil-de-aluminio-trilho-superior-linha-suprema-6-metros" target="_blank" rel="noopener">listados pela Bogoni</a>, sujeitos à disponibilidade. A cor das esquadrias se aplica às portas e janelas; nesta vista, aparecem as janelas.</p>
       </div>
     </div>
   </div>
@@ -638,7 +645,23 @@ let corEscolhida='';
   camada.width=W;camada.height=H;const cx=camada.getContext('2d');
   const imgs={};
   const img=src=>imgs[src]||(imgs[src]=new Promise((ok,erro)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=erro;i.src=src;}));
-  let atual;
+  const suprema=[
+    {n:'Branco',c:'#f0f0ec',f:'Suprema · Bogoni',acabamento:'Pintura eletrostática'},
+    {n:'Preto',c:'#25272a',f:'Suprema · Bogoni',acabamento:'Pintura eletrostática'},
+    {n:'Natural',c:'#cbd0d4',f:'Suprema · Bogoni',acabamento:'Alumínio natural',metal:true},
+    {n:'Fosco',c:'#b5bcc2',f:'Suprema · Bogoni',acabamento:'Anodizado fosco'}
+  ];
+  const partes=[
+    {id:'acm',n:'Revestimento',ajuda:'ACM: escolha entre cores e texturas da cartela.'},
+    {id:'telhado',n:'Telhado',ajuda:'Somente cores sólidas para a cobertura.'},
+    {id:'cantos',n:'Arremates de canto',ajuda:'Somente cores sólidas para as cantoneiras externas.'},
+    {id:'esquadrias',n:'Portas e janelas',ajuda:'Linha Suprema · Bogoni: branco e preto com pintura eletrostática, natural e anodizado fosco. A mesma cor para portas e janelas.'}
+  ];
+  const solidas=cores.filter(c=>c.f==='Neutras'||c.f==='Cores'),
+    escolhas={acm:cores.find(c=>c.n==='Vermelho vivo')||cores[0],telhado:solidas.find(c=>c.n==='Antracite')||solidas[0],cantos:solidas.find(c=>c.n==='Preto')||solidas[0],esquadrias:suprema[1]};
+  let parte='acm',familiaAtiva=escolhas.acm.f,versao=0;
+  const paleta=()=>parte==='acm'?cores:parte==='esquadrias'?suprema:solidas;
+  const resumo=()=>partes.map(p=>`${p.n}: ${escolhas[p.id].n}${p.id==='esquadrias'?' (Suprema)':''}`);
   // Each wall is projected separately: metres on the wall, not screen-space tiles.
   const facesACM=[
     {p:[[126,161],[440,236],[443,660],[140,548]],w:2.536},
@@ -688,38 +711,59 @@ let corEscolhida='';
     }
     return t;
   }
-  async function pinta(c){
-    atual=c;
-    const [base,sombra,masc,tex]=await Promise.all([img('assets/cores/base.webp'),img('assets/cores/sombra.webp'),img('assets/cores/mascara.png'),c.t?img(c.t):null]);
-    if(atual!==c)return;
+  async function pinta(){
+    const ticket=++versao,c=escolhas.acm;
+    const [base,sombra,masc,tex,luz,telhado,cantos,esquadrias]=await Promise.all([
+      img('assets/cores/base.webp'),img('assets/cores/sombra.webp'),img('assets/cores/mascara.png'),c.t?img(c.t):null,
+      img('assets/cores/luz_personalizacao.webp'),img('assets/cores/mascara_telhado.png'),img('assets/cores/mascara_cantos.png'),img('assets/cores/mascara_esquadrias.png')]);
+    if(ticket!==versao)return;
     cx.globalCompositeOperation='source-over';cx.clearRect(0,0,W,H);
     cx.fillStyle=c.c;cx.fillRect(0,0,W,H);
     if(tex){const materiais=new Map();facesACM.forEach(face=>{if(!materiais.has(face.w))materiais.set(face.w,materialACM(tex,c,face.w));projetaACM(materiais.get(face.w),face.p);});}
     cx.globalCompositeOperation='multiply';cx.drawImage(sombra,0,0,W,H);
     cx.globalCompositeOperation='destination-in';cx.drawImage(masc,0,0,W,H);
     ctx.drawImage(base,0,0,W,H);ctx.drawImage(camada,0,0);
+    [['telhado',telhado],['cantos',cantos],['esquadrias',esquadrias]].forEach(([id,mask])=>{
+      cx.globalCompositeOperation='source-over';cx.clearRect(0,0,W,H);cx.fillStyle=escolhas[id].c;cx.fillRect(0,0,W,H);
+      if(escolhas[id].metal){const reflexo=cx.createLinearGradient(0,0,W,H);reflexo.addColorStop(0,'rgba(255,255,255,.18)');reflexo.addColorStop(.45,'rgba(0,0,0,.08)');reflexo.addColorStop(.6,'rgba(255,255,255,.12)');reflexo.addColorStop(1,'rgba(0,0,0,.05)');cx.fillStyle=reflexo;cx.fillRect(0,0,W,H);}
+      cx.globalCompositeOperation='multiply';cx.drawImage(luz,0,0,W,H);
+      cx.globalCompositeOperation='destination-in';cx.drawImage(mask,0,0,W,H);ctx.drawImage(camada,0,0);
+    });
   }
-  const fams=[...new Set(cores.map(c=>c.f))],elF=document.getElementById('cFam'),elS=document.getElementById('cSw');
-  elF.innerHTML=fams.map(f=>`<button type="button" data-f="${f}">${f}</button>`).join('');
-  elS.innerHTML=cores.map((c,i)=>`<button type="button" data-i="${i}" data-f="${c.f}" aria-pressed="false"><i style="${c.t?`background-image:url('${c.t}');${c.f==='Madeiras'&&c.r!==0?'transform:rotate(90deg);':''}`:`background-color:${c.c}`}"></i>${c.n}</button>`).join('');
+  const elF=document.getElementById('cFam'),elS=document.getElementById('cSw'),elP=document.getElementById('cParte');
+  elP.innerHTML=partes.map(p=>`<button type="button" data-parte="${p.id}" aria-pressed="${p.id===parte}">${p.n}</button>`).join('');
   const familia=f=>{
+    familiaAtiva=f;
     elF.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===f));
     elS.querySelectorAll('button').forEach(b=>b.hidden=b.dataset.f!==f);
   };
-  function escolhe(i,doCliente){
-    const c=cores[i];
-    elS.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.i===i));
-    document.getElementById('cNome').textContent=`${c.n} (${c.f})`;
-    if(doCliente){corEscolhida=`${c.n} (${c.f})`;render();}
-    pinta(c);
+  function cartela(){
+    const lista=paleta(),fams=[...new Set(lista.map(c=>c.f))];
+    elF.innerHTML=fams.map(f=>`<button type="button" data-f="${f}">${f}</button>`).join('');
+    elF.hidden=fams.length===1;
+    elS.innerHTML=lista.map((c,i)=>`<button type="button" data-i="${i}" data-f="${c.f}" aria-pressed="${c===escolhas[parte]}" aria-label="${c.n}, ${c.acabamento||c.f}" title="${c.acabamento||c.n}"><i style="${c.t?`background-image:url('${c.t}');${c.f==='Madeiras'&&c.r!==0?'transform:rotate(90deg);':''}`:`background-color:${c.c}`}"></i>${c.n}</button>`).join('');
+    document.getElementById('cAjuda').textContent=partes.find(p=>p.id===parte).ajuda;
+    familia(escolhas[parte].f);
   }
+  function atualiza(doCliente){
+    document.getElementById('cNome').textContent=resumo().join('\n');
+    cv.setAttribute('aria-label',`Prévia: ${resumo().join('; ')}. Clique para mudar ${partes.find(p=>p.id===parte).n.toLowerCase()}.`);
+    if(doCliente){corEscolhida=resumo().join('; ');render();}
+    pinta().catch(()=>{document.getElementById('cAjuda').textContent='Não foi possível carregar a prévia. Atualize a página para tentar novamente.';});
+  }
+  function escolhe(i,doCliente){
+    const c=paleta()[i];if(!c)return;
+    escolhas[parte]=c;
+    elS.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.i===i));
+    atualiza(doCliente);
+  }
+  elP.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;parte=b.dataset.parte;elP.querySelectorAll('button').forEach(p=>p.setAttribute('aria-pressed',p===b));cartela();cv.setAttribute('aria-label',`Prévia das cores. Clique para mudar ${b.textContent.toLowerCase()}.`);});
   elF.addEventListener('click',e=>{const b=e.target.closest('button');if(b)familia(b.dataset.f);});
   elS.addEventListener('click',e=>{const b=e.target.closest('button');if(b)escolhe(+b.dataset.i,true);});
-  const proxima=()=>{const vis=[...elS.querySelectorAll('button:not([hidden])')],p=vis.findIndex(b=>b.getAttribute('aria-pressed')==='true');escolhe(+vis[(p+1)%vis.length].dataset.i,true);};
+  const proxima=()=>{const vis=[...elS.querySelectorAll('button:not([hidden])')];if(!vis.length)return;const p=vis.findIndex(b=>b.getAttribute('aria-pressed')==='true');escolhe(+vis[(p+1)%vis.length].dataset.i,true);};
   cv.addEventListener('click',proxima);
   cv.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();proxima();}});
-  const ini=Math.max(0,cores.findIndex(c=>c.n==='Vermelho vivo'));
-  familia(cores[ini].f);escolhe(ini,false);
+  cartela();atualiza(false);
 })();
 </script>
 </body>
